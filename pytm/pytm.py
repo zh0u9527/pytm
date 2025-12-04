@@ -615,7 +615,21 @@ def _get_elements_and_boundaries(flows):
 
 """ End of help functions """
 
-
+"""
+Threat 表示 一个威胁模型条目，类似 STRIDE 中的 S/T/R/I/D/E，但更灵活。
+一个带条件（condition）的威胁定义，作用于某些类型的元素（target classes）。
+    id	威胁 ID（必填），如 STRIDE 编号
+    description	威胁描述
+    condition	Python 表达式，返回 True/False，用来判断此威胁是否适用某个元素
+    details	详细说明
+    likelihood	发生可能性
+    severity	严重程度
+    mitigations	缓解措施
+    prerequisites	需要的前提条件
+    example	示例
+    references	引用资料
+    target	此威胁适用的目标“元素类型”（如 Server、Dataflow 等）
+"""
 class Threat:
     """Represents a possible threat"""
 
@@ -673,6 +687,23 @@ to a boolean True or False""",
         return eval(self.condition)
 
 
+"""
+它代表某个元素触发了某个威胁后生成的一条“发现（finding）
+element	触发威胁的真实 element 实例，如 Server("web")
+target	element.name（字符串），用于报告展示
+description	威胁描述（来自 Threat.description）
+details	威胁细节
+severity	严重程度
+mitigations	缓解措施
+example	示例
+id	Finding 自己的 ID（可能是自动生成）
+threat_id	Threat.id，对应威胁编号
+references	外部资料
+condition	Threat.condition 的复制，用于呈现
+assumption	如果该 finding 被排除，记录为什么
+response	被 mitigated / avoided / accepted 等
+cvss	CVSS 信息
+"""
 class Finding:
     """Represents a Finding - the element in question
     and a description of the finding"""
@@ -693,12 +724,12 @@ class Finding:
         "",
         required=False,
         doc="""Describes how this threat matching this particular asset or dataflow is being handled.
-Can be one of:
-* mitigated - there were changes made in the modeled system to reduce the probability of this threat occurring or the impact when it does,
-* transferred - users of the system are required to mitigate this threat,
-* avoided - this asset or dataflow is removed from the system,
-* accepted - no action is taken as the probability and/or impact is very low
-""",
+            Can be one of:
+            * mitigated - there were changes made in the modeled system to reduce the probability of this threat occurring or the impact when it does,
+            * transferred - users of the system are required to mitigate this threat,
+            * avoided - this asset or dataflow is removed from the system,
+            * accepted - no action is taken as the probability and/or impact is very low
+            """,
     )
     cvss = varString("", required=False, doc="The CVSS score and/or vector")
 
@@ -764,7 +795,28 @@ Can be one of:
     def __str__(self):
         return f"'{self.target}': {self.description}\n{self.details}\n{self.severity}"
 
-
+"""
+保存所有元素、数据流、威胁、分析逻辑、最终输出报告、绘图等。
+_flows  存放所有 Dataflow（通信）
+_elements   存放所有 Element（Server、Datastore 等）
+_actors Actor（用户）
+_assets Data（数据对象）
+_threats    全部 Threat（来自 threats.json 与自定义）
+_boundaries Boundary（信任边界）
+_data   序列化数据，例如 report 需要的数据
+_threatsExcluded    被排除的威胁（因为 Assumption）
+_sf SuperFormatter，用于格式化 Threat 的模板文本
+name 威胁模型名称。
+description 模型描述
+threatsFile 只要用户设置 tm.threatsFile，就会自动自动加载威胁库，并把Threat加入_threat
+isOrdered 是否自动给数据流排序（图中展示顺序）。
+mergeResponses 是否合并响应边（绘图时优化显示）。
+ignoreUnused 是否忽略未参与任何数据流的元素。
+findings  最终产生的威胁结果 , excluded_findings 已被 Assumption（假设）过滤掉的 findings
+onDuplicates 处理重复 Dataflow 的策略（NO_ACTION、ERROR 等）
+assumptions 用户写的 Assumptions（用于排除威胁）
+_duplicate_ignored_attrs 这些属性不算作 Dataflow 的唯一性判断项
+"""
 class TM:
     """Describes the threat model administratively,
     and holds all details during a run"""
@@ -1279,7 +1331,54 @@ a brief description of the system being modeled."""
         db.close()
 
 
+"""
+某个服务器、接口、数据库具备的安全控制点集合，比如：是否加密、是否有访问控制、是否验证输入等。
+Controls 类用于定义 “该元素或数据流上实际实施的安全控制措施”。在威胁建模时，这些控制会影响 STRIDE 威胁是否触发，以及最终生成的报告内容。
 
+authenticatesDestination 验证目标端身份（例如验证服务器证书）。
+authenticatesSource 验证来源身份（如用户或客户端身份验证）。
+authenticationScheme 使用的认证方案名称（字符串）。
+authorizesSource 是否进行来源授权校验（权限控制）。
+checksDestinationRevocation 检查目标端证书是否被吊销（CRL/OCSP）。
+checksInputBounds 检查输入范围（避免越界或溢出）。
+definesConnectionTimeout 是否定义连接超时（防止资源占用攻击）。
+disablesDTD 禁用 XML DTD（防止 XXE 攻击）。
+disablesiFrames 禁用 iframe（防止点击劫持 Clickjacking）。
+encodesHeaders 对 HTTP 响应头进行编码（防止 CRLF 注入）。
+encodesOutput 对输出内容进行编码（防止 XSS）。
+encryptsCookies 敏感 cookie 是否加密。
+encryptsSessionData 会话数据（或 session store）是否加密。
+handlesCrashes 处理系统崩溃（具有崩溃恢复机制）。
+handlesInterruptions 处理运行中断（网络或进程中断容错）。
+handlesResourceConsumption 处理资源过度消耗（防止 DoS 类攻击）。
+hasAccessControl 是否实现访问控制。
+implementsAuthenticationScheme 是否实际实现 authenticationScheme 指定的认证机制。
+implementsCSRFToken 是否实现 CSRF Token。
+implementsNonce 是否使用随机一次性数（防重放攻击）。
+implementsPOLP 是否遵循最小权限原则（Least Privilege）。
+implementsServerSideValidation 是否有服务端验证（不是只靠前端）。
+implementsStrictHTTPValidation 是否严格验证 HTTP 请求（如严格检查协议规范）。
+invokesScriptFilters 是否调用脚本过滤器（如防 XSS 的过滤函数）。
+isEncrypted 是否对传输中的数据进行加密（如 HTTPS/TLS）。
+isEncryptedAtRest 是否对静态存储的数据进行加密（磁盘/数据库加密）。
+isHardened 系统是否经过加固（移除多余服务、强化配置）。
+isResilient 系统是否具有弹性（容错能力、冗余、自动恢复）。
+providesConfidentiality 是否提供机密性保护（访问控制或加密）。
+providesIntegrity 是否提供完整性保护（如签名、HMAC）。
+sanitizesInput 是否对输入进行清洗（如过滤危险字符缓解 XSS/SQLi）。
+tracksExecutionFlow 是否跟踪执行流程（审计日志、监控）。
+usesCodeSigning 是否启用代码签名。
+usesEncryptionAlgorithm 使用的加密算法名称（字符串）。
+usesMFA 是否使用多因素认证（MFA）。
+usesParameterizedInput 是否使用参数化查询（防 SQL 注入）。
+usesSecureFunctions 是否使用安全库或安全 API。
+usesStrongSessionIdentifiers 是否使用强随机会话标识符。
+usesVPN 是否使用 VPN 作为传输通道。
+validatesContentType 是否验证 Content-Type（文件上传等场景）。
+validatesHeaders 是否验证 HTTP 请求头。
+validatesInput 是否严格验证输入合法性。
+verifySessionIdentifiers 是否验证会话 ID 的有效性（防 session fixation）。
+"""
 class Controls:
     """Controls implemented by/on and Element"""
 
@@ -1378,7 +1477,13 @@ and only the user has), and inherence (something the user and only the user is).
         except ValueError:
             pass
 
+"""
+name 假设名称，用于标识此假设。
+exclude 基于此假设需要排除的威胁 SID 列表（例如 INP01）。当模型匹配到 Threat 时，如果它的 SID 在此列表里，则跳过。 ["INP01", "ACC02"]
+description 假设的详细描述信息。
 
+你在做威胁建模时，有些威胁理论上存在，但你知道该元素实际不会受到影响，因此你可以定义一个 Assumption，在元素中引用它，让模型跳过这些威胁。
+"""
 class Assumption:
     """
     Assumption used by an Element.
@@ -1396,7 +1501,28 @@ class Assumption:
     def __str__(self):
         return self.name
 
+"""
+name 元素名称，唯一标识该元素。
+description 元素描述信息。
+inBoundary 元素所在的信任边界。
+inScope 元素是否在威胁模型分析范围内。
+maxClassification 元素可以处理的最高数据分类（如机密等级）。
+minTLSVersion 元素要求的最低 TLS 版本。
+findings 应用于该元素的威胁（自动匹配结果）。
+overrides 对威胁结果的覆盖，可以自定义响应、CVSS 分数或其他属性。
+assumptions 关于该元素的假设，可以用来排除特定威胁。
+levels 元素所在模型的层级（如 0,1,2，用于 DFD 图绘制）。
+    levels = {0} → 绘制在顶层
+    levels = {1} → 绘制在子层
+    levels = {0,1} → 同时显示在多个层级
+sourceFiles 与元素相关的源代码文件路径列表。
+controls 元素上实施的安全控制（Controls 类对象）。
+severity 元素的严重性评分。
 
+
+Element 是 pytm 中的 通用元素基类，表示系统中任意组件（如 Server、Lambda、Datastore、Actor 等）。
+在威胁建模中，每个元素都是潜在威胁的承载对象。
+"""
 class Element:
     """A generic element"""
 
@@ -1594,7 +1720,24 @@ a custom response, CVSS score or override other attributes.""",
             self.severity = sevs[sev.lower()]
         return
 
+"""
+name 数据名称，用于唯一标识该数据。
+description 数据描述信息。
+format 数据格式（如 JSON、XML、CSV）。
+classification 数据分类等级（如机密、公开等）。
+isPII 数据是否包含个人身份信息（PII），应加密传输与存储。
+isCredentials 数据是否包含认证信息（如密码或密钥），应加密传输并加密或哈希存储。
+credentialsLife 认证信息的生命周期（如短期、长期、可自动撤销等）。
+isStored 数据是否会被存储到目标元素，还是仅在处理过程中使用。
+isDestEncryptedAtRest 数据在目标存储端是否加密。
+isSourceEncryptedAtRest 数据在源端存储时是否加密。
+carriedBy 携带该数据的数据流列表（Dataflow）。
+processedBy 处理或存储该数据的元素列表。
+traverses 用来表示该数据在系统中“经过”的数据流（Dataflow）。
 
+Data 类表示 系统中单个流动的数据单元。
+它在威胁建模中用于描述数据的敏感性、存储方式、流向和处理元素，进而影响威胁分析和风险评估。
+"""
 class Data:
     """Represents a single piece of data that traverses the system"""
 
@@ -1661,9 +1804,25 @@ If only derivative data is stored (a hash) it can be set to False.""",
         except ValueError:
             pass
 
+"""
+port 默认 TCP 端口，用于接收数据流。
+protocol 默认网络协议，用于接收数据流。
+data 进入该资产的数据（pytm.Data 对象列表）。
+inputs 资产的输入数据流列表（incoming Dataflows）。
+outputs 资产的输出数据流列表（outgoing Dataflows）。
+onAWS 是否部署在 AWS 云平台。
+handlesResources 是否是处理资源（如 CPU、内存、文件等）。对威胁建模中 DoS 或资源滥用风险评估有用
+usesEnvironmentVariables 是否使用环境变量。
+OS 资产所在操作系统。
 
+Asset 是 Element 的子类，表示 系统中的一个资产，通常是有网络端口、数据流出入的组件，比如服务器、数据库、网络设备等。
+相比通用 Element，Asset 增加了 网络/数据流、云/资源属性。
+
+Asset 是 Element 的网络/数据流扩展类
+主要关注 资产端口、协议、输入输出数据流、部署环境
+"""
 class Asset(Element):
-    """An asset with outgoing or incoming dataflows"""
+    """An asset with outgoing or incoming dataflows，具有传出或传入数据流的资产"""
 
     port = varInt(-1, doc="Default TCP port for incoming data flows")
     protocol = varString("", doc="Default network protocol for incoming data flows")
@@ -1680,8 +1839,16 @@ class Asset(Element):
         TM._assets.append(self)
 
 
+"""
+onAWS 是否部署在 AWS 云平台（Lambda 默认 True）。
+environment Lambda 函数的运行环境（如 Node.js、Python）。
+implementsAPI 是否对外提供 API 接口。
+
+Lambda 是 Asset 的子类，表示 运行在 Function-as-a-Service (FaaS) 环境的无服务器函数。
+相比普通 Asset，它专门用于云环境的函数建模，默认部署在 AWS（onAWS=True），可以记录环境和 API 暴露信息。
+"""
 class Lambda(Asset):
-    """A lambda function running in a Function-as-a-Service (FaaS) environment"""
+    """A lambda function running in a Function-as-a-Service (FaaS) environment，在函数即服务（FaaS）环境中运行的lambda函数"""
 
     onAWS = varBool(True)
     environment = varString("")
@@ -1726,7 +1893,21 @@ class Lambda(Asset):
     def _shape(self):
         return "rectangle; style=rounded"
 
+"""
+usesSessionTokens 是否使用会话 Token（如 JWT、SessionID 等）。
+usesCache 是否使用缓存机制（如 Redis、本地缓存等）。
+usesVPN 是否依赖 VPN 访问或通信。
+usesXMLParser 是否使用 XML 解析器（可能涉及 XXE 风险）。
 
+Server 是继承自 Asset 的类，表示 具有数据处理能力的服务器实体，通常用于：
+    Web 服务器（如 Nginx、Tomcat、Node.js）
+    API Server（REST、RPC、GraphQL 服务端）
+    后端应用服务器
+    业务处理服务
+它扩展了 Asset，加入了服务器常见的安全相关属性，例如 Session Token 使用情况、是否使用 XML 解析器等。
+
+Server 是系统威胁建模中最常用的核心元素之一，它代表一个负责处理业务逻辑的后台服务，通过继承 Asset 具备完整的输入输出数据流、端口协议、控制措施等信息
+"""
 class Server(Asset):
     """An entity processing data"""
 
@@ -1741,14 +1922,46 @@ class Server(Asset):
     def _shape(self):
         return "circle"
 
+"""
+hasPhysicalAccess 是否具有物理访问权限（例如可直接接触设备、服务器或网络接口）。
 
+ExternalEntity 表示 系统外部的实体，在数据流图（DFD）与威胁建模中通常代表：
+    第三方系统（外部 API、外部服务）
+    用户（如果不使用 Actor 类的话）
+    外部合作方
+    外部客户端、外部设备
+
+任何不受系统直接管控的实体
+"""
 class ExternalEntity(Asset):
     hasPhysicalAccess = varBool(False)
 
     def __init__(self, name, **kwargs):
         super().__init__(name, **kwargs)
 
+"""
+onRDS 是否部署在 AWS RDS（Relational Database Service）上。
+storesLogData 是否存储日志数据（如系统日志、安全日志、访问日志等）。
+storesPII 是否存储 PII（个人可识别信息），如姓名、身份证号、电话、邮箱等。
+storesSensitiveData 是否存储敏感数据（不一定是 PII，例如密钥、财务数据、业务核心配置）。
+isSQL 是否为 SQL 类型的数据存储（如 MySQL、PostgreSQL、SQL Server）。
+isShared 是否为共享存储，是否被多个组件/服务同时访问。
+hasWriteAccess 是否允许写入数据（对应威胁是篡改、伪造数据数据完整性问题）。
+type 数据存储类型，如 FILE_SYSTEM、SQL、LDAP、AWS_S3 等。威胁差异举例：
+    FILE_SYSTEM → 需要关注文件权限、路径遍历
+    SQL → 关注 SQL 注入、DB 权限
+    LDAP → 关注 LDAP 注入、绑定认证
+    AWS_S3 → 关注 Bucket ACL / 公共访问
 
+Datastore 是一个用于 存储数据的实体（数据库、存储服务、文件系统等）。Datastore 在 DFD 中一般对应：
+    数据库（MySQL、PostgreSQL）
+    缓存系统（Redis / Memcached）
+    文件系统
+    日志服务
+    存储桶（S3 / 华为 OBS / Azure Blob）
+    LDAP / AD
+    任意持久化存储系统
+"""
 class Datastore(Asset):
     """An entity storing data"""
 
@@ -1816,7 +2029,21 @@ is any information relating to an identifiable person.""",
             ),
         )
 
+"""
+port 出站数据流使用的默认 TCP 端口。
+protocol 出站数据流使用的默认网络协议（如 HTTP/HTTPS/TCP）。
+data 出站数据流携带的默认 Data 对象列表（pytm.Data 类型）。
+inputs 该 Actor 接收的输入数据流（Dataflow 列表）。
+outputs 该 Actor 发送的输出数据流（Dataflow 列表）。
+isAdmin 标记该 Actor 是否为管理员（高权限主体）。
 
+Actor 表示系统中 主动发起交互的实体，常见包括：
+    普通用户
+    管理员
+    外部调用方（API Client）
+    第三方系统
+    自动脚本或服务账号
+"""
 class Actor(Element):
     """An entity usually initiating actions"""
 
@@ -1831,7 +2058,43 @@ class Actor(Element):
         super().__init__(name, **kwargs)
         TM._actors.append(self)
 
+"""
+codeType 代码类型（例如 Unmanaged、Managed，用于描述进程运行的代码环境）。
+    Unmanaged（非托管）：C/C++
+    Managed（托管）：Java、Python、.NET
+implementsCommunicationProtocol 是否实现某种自定义或标准通信协议（如 MQTT、FTP、Modbus 等）。
+tracksExecutionFlow 是否跟踪执行流程（如启用审计、日志跟踪、调用链跟踪等）。
+implementsAPI 是否实现 API（如对外暴露 HTTP API、内部 RPC 接口等）。
+environment 进程运行的环境信息（如运行时环境、语言环境、依赖环境等）。
+    运行环境说明（如“Java 17 + SpringBoot”、“Python3.12 运行在 Docker 中”）。
+allowsClientSideScripting 是否允许客户端脚本（如是否允许运行 JavaScript、Lua 等客户端脚本逻辑）。
+    是否允许客户端脚本执行。若为 True，可能涉及如下威胁：
+        可能涉及脚本注入
+        沙箱绕过
+        扩大攻击面（XSS、脚本攻击）
 
+Process 表示 处理数据的运行时实体，属于中间层逻辑处理组件，例如：
+    Web 后端服务进程
+    微服务应用
+    应用程序业务处理逻辑
+    各类 API 网关或中间逻辑处理模块
+    启动后台任务或守护进程（daemon）
+在威胁建模中，Process 是一个关键组件，因为它通常：
+    执行业务逻辑
+    处理输入输出
+    执行代码
+    可能调用外部 API
+    调用数据库
+    进行权限校验
+因此它常涉及的威胁包括：
+    代码注入（Command Injection）
+    业务逻辑漏洞
+    API 滥用
+    身份验证 & 会话管理问题
+    审计缺失
+    非安全协议通信
+    信息泄露
+"""
 class Process(Asset):
     """An entity processing data"""
 
@@ -1848,7 +2111,16 @@ class Process(Asset):
     def _shape(self):
         return "circle"
 
-
+"""
+SetOfProcesses 表示 一组进程的集合（Process 的聚合体）。它不是一个单一进程，而是一个“同类型进程组成的集合”。
+在威胁建模中，这通常用于表达：
+    一组逻辑上相关的进程
+    组件集群
+    微服务组
+    同类型 worker 组成的 pool
+    多副本部署（如 k8s replicas）
+    分布式节点集合
+"""
 class SetOfProcesses(Process):
     def __init__(self, name, **kwargs):
         super().__init__(name, **kwargs)
@@ -1856,7 +2128,32 @@ class SetOfProcesses(Process):
     def _shape(self):
         return "doublecircle"
 
+"""
+source 数据流的源元素（发起方）。
+sink 数据流的目标元素（接收方）。
+isResponse 是否为另一个数据流的响应。
+response 指向本数据流对应的响应数据流。
+responseTo 本数据流对应的请求数据流。
+srcPort 源元素发送数据流使用的 TCP 端口。
+dstPort 目标元素接收数据流使用的 TCP 端口。
+tlsVersion 数据流使用的 TLS 版本。
+protocol 数据流使用的协议（如 HTTP、HTTPS、TCP）。
+data 数据流中携带的 Data（数据对象）列表。
+order 数据流在威胁模型中的编号或顺序。
+implementsCommunicationProtocol 是否实现自定义或标准通信协议。
+note 数据流的附加说明或备注。
+usesVPN 数据流是否使用 VPN。
+usesSessionTokens 数据流是否使用会话令牌（session tokens）。
+severity 数据流关联的威胁严重等级（整数表示）。
 
+Dataflow 表示 系统中从源到目标的单条数据流。
+在威胁建模中，它用于：
+    表示数据在系统组件之间的流动
+    分析敏感数据传输（PII、密码、密钥等）
+    定义通信协议、端口和安全措施
+    支持响应关系（请求/响应）
+    计算威胁严重性和风险
+"""
 class Dataflow(Element):
     """A data flow from a source to a sink"""
 
@@ -1939,7 +2236,18 @@ class Dataflow(Element):
             for d in self.data
         )
 
+"""
+Boundary 表示 信任边界（Trust Boundary），在威胁建模中用来：将系统中具有相同信任等级的元素和数据分组
 
+表示安全边界，例如：
+    内网 vs 外网
+    前端应用 vs 后端服务
+    高敏感数据处理区 vs 低敏感数据处理区
+    帮助分析边界穿越的威胁，例如：
+    越权访问
+    数据泄露
+    未授权的通信
+"""
 class Boundary(Element):
     """Trust boundary groups elements and data with the same trust level."""
 

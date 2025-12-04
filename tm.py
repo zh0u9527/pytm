@@ -73,9 +73,7 @@ my_lambda.controls.hasAccessControl = True
 my_lambda.inBoundary = vpc
 my_lambda.levels = [1, 2]
 
-token_user_identity = Data(
-    "Token verifying user identity", classification=Classification.SECRET
-)
+token_user_identity = Data("Token verifying user identity", classification=Classification.SECRET)
 db_to_secretDb = Dataflow(db, secretDb, "Database verify real user identity")
 db_to_secretDb.protocol = "RDA-TCP"
 db_to_secretDb.dstPort = 40234
@@ -110,9 +108,7 @@ db_to_web.dstPort = 80
 db_to_web.data = comment_retrieved
 db_to_web.responseTo = web_to_db
 
-comment_to_show = Data(
-    "Web server shows comments to the end user", classifcation=Classification.PUBLIC
-)
+comment_to_show = Data("Web server shows comments to the end user", classifcation=Classification.PUBLIC)
 web_to_user = Dataflow(web, user, "Show comments (*)")
 web_to_user.protocol = "HTTP"
 web_to_user.data = comment_to_show
