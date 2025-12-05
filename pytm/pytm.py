@@ -810,7 +810,7 @@ name 威胁模型名称。
 description 模型描述
 threatsFile 只要用户设置 tm.threatsFile，就会自动自动加载威胁库，并把Threat加入_threat
 isOrdered 是否自动给数据流排序（图中展示顺序）。
-mergeResponses 是否合并响应边（绘图时优化显示）。
+mergeResponses 是否合并响应边（绘图时优化显示），请求与响应的线合并。
 ignoreUnused 是否忽略未参与任何数据流的元素。
 findings  最终产生的威胁结果 , excluded_findings 已被 Assumption（假设）过滤掉的 findings
 onDuplicates 处理重复 Dataflow 的策略（NO_ACTION、ERROR 等）
